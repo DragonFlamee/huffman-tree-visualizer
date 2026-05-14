@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>哈夫曼树交互式构建与编码可视化系统</title>
+  <style>
+    /*
+      Google / Material 启发的轻量视觉：
+      - 以白色卡片、浅灰边界和克制阴影组织信息；
+      - 使用 Google 蓝、绿、黄、红作为状态色；
+      - 树的画布保持浅色，减少压迫感，突出算法步骤。
+    */
+
+    :root {
+      --page: #f8fafd;
+      --paper: #ffffff;
+      --paper-2: #f1f3f4;
+      --ink: #202124;
+      --muted: #5f6368;
+      --line: #dadce0;
+      --board: #f8fbff;
+      --board-2: #ffffff;
+      --board-line: rgba(60, 64, 67, 0.08);
+      --blue: #1a73e8;
+      --yellow: #fbbc04;
+      --purple: #a142f4;
+      --green: #34a853;
+      --red: #ea4335;
+      --radius: 18px;
+      --shadow: 0 1px 2px rgba(60, 64, 67, 0.12), 0 10px 28px rgba(60, 64, 67, 0.08);
+      --ease: cubic-bezier(.22, 1, .36, 1);
+      --spring: cubic-bezier(.18, 1.38, .34, 1);
+      --mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --font: "Inter", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font);
+      font-size: 15px;
+      line-height: 1.6;
+      text-rendering: geometricPrecision;
+      -webkit-font-smoothing: antialiased;
+      color: var(--ink);
+      background:
+        linear-gradient(180deg, #ffffff 0%, var(--page) 44%, #eef3fb 100%);
+      overflow-x: hidden;
+    }
+
+    header {
+      width: min(1580px, calc(100% - 34px));
+      margin: 0 auto;
+      padding: 28px 0 18px;
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      align-items: flex-start;
+    }
+
+    .title-block h1,
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 3.4vw, 50px);
+      line-height: 1.12;
+      letter-spacing: 0;
+      font-weight: 800;
+      color: #202124;
+    }
+
+    .title-block p {
+      margin: 0;
+      max-width: 980px;
+      color: var(--muted);
+      line-height: 1.75;
+      font-size: 15.5px;
+    }
+
+    .badge {
+      border: 1px solid #dadce0;
+      background: #ffffff;
+      color: #3c4043;
+      border-radius: 999px;
+      padding: 10px 14px;
+      box-shadow: var(--shadow);
+      white-space: nowrap;
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    main {
+      width: min(1580px, calc(100% - 34px));
+      margin: 0 auto 34px;
+      display: grid;
+      grid-template-columns: 350px minmax(560px, 1fr) 410px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--paper);
+      border: 1px solid #dadce0;
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+    }
+
+    .card::before { display: none; }
+    .card > * { position: relative; }
+
+    .card-header {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+      background: #ffffff;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .card h2,
+    .card h3 {
+      margin: 0;
+      font-size: 17px;
+      letter-spacing: 0;
+      font-weight: 760;
+      color: #202124;
+    }
+
+    .card-body { padding: 18px; }
+
+    .section-title {
+      display: block;
+      margin: 18px 0 9px;
+      color: #3c4043;
+      font-size: 13px;
+      font-weight: 760;
+    }
+
+    textarea,
+    input[type="text"] {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #ffffff;
+      color: var(--ink);
+      padding: 12px 13px;
+      font: inherit;
+      outline: none;
+      transition: border-color 0.22s var(--ease), box-shadow 0.22s var(--ease), background 0.22s var(--ease);
+    }
+
+    textarea {
+      min-height: 112px;
+      resize: vertical;
+      line-height: 1.62;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+
+    textarea:focus,
+    input[type="text"]:focus {
+      border-color: rgba(26, 115, 232, 0.85);
+      background: #ffffff;
+      box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.12);
+    }
+
+    .hint,
+    .footer-note {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.65;
+      margin-top: 8px;
+    }
+
+    .footer-note { font-size: 12px; }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 12px;
+    }
+
+    button {
+      border: 1px solid #dadce0;
+      border-radius: 13px;
+      padding: 9px 13px;
+      background: #ffffff;
+      color: #3c4043;
+      font-weight: 760;
+      cursor: pointer;
+      box-shadow: none;
+      transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease), opacity 0.18s;
+    }
+
+    button::after { display: none; }
+    button:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(60, 64, 67, 0.16); background: #f8fafd; }
+    button:active { transform: translateY(0) scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .primary { background: var(--blue); border-color: var(--blue); color: #ffffff; }
+    .success { background: #e6f4ea; border-color: #ceead6; color: #137333; }
+    .danger { background: #fce8e6; border-color: #fad2cf; color: #c5221f; }
+    .ghost { background: #ffffff; }
+
+    .slider-block { margin-top: 14px; display: grid; gap: 8px; }
+    input[type="range"] { width: 100%; accent-color: var(--blue); }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .metric {
+      background: #f8fafd;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 12px;
+    }
+
+    .metric small {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .metric strong,
+    .num {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 20px;
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
+      color: #202124;
+    }
+
+    .metric strong.roll,
+    .num.roll { animation: numberRoll 0.38s var(--ease); }
+
+    @keyframes numberRoll {
+      from { opacity: 0.22; transform: translateY(7px); filter: blur(3px); }
+      to { opacity: 1; transform: translateY(0); filter: blur(0); }
+    }
+
+    .visual-card { min-height: 790px; }
+
+    .visual-topbar {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .step-pill {
+      border: 1px solid #d2e3fc;
+      background: #e8f0fe;
+      color: #174ea6;
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 760;
+    }
+
+    .global-progress {
+      height: 3px;
+      background: #e8eaed;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #1a73e8, #34a853, #fbbc04, #ea4335);
+      transition: width 0.42s var(--ease);
+    }
+
+    .progress-fill.playing { animation: progressBreath 1.1s ease-in-out infinite alternate; }
+
+    @keyframes progressBreath {
+      from { filter: brightness(0.96); }
+      to { filter: brightness(1.16); }
+    }
+
+    .queue-wrap { padding: 14px 18px 0; }
+    .queue-title { margin-bottom: 9px; color: var(--muted); font-size: 12px; font-weight: 760; }
+    .queue-list { min-height: 49px; padding-bottom: 11px; display: flex; flex-wrap: wrap; gap: 9px; border-bottom: 1px dashed var(--line); }
+
+    .queue-chip {
+      border: 1px solid var(--line);
+      background: #ffffff;
+      border-radius: 999px;
+      padding: 8px 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      transition: transform 0.36s var(--ease), background 0.22s, border-color 0.22s, color 0.22s;
+    }
+
+    .queue-chip strong { font-family: var(--mono); font-weight: 760; }
+    .queue-chip.selected {
+      transform: translateY(-4px);
+      background: #fff4d6;
+      border-color: rgba(243, 201, 105, 0.9);
+      color: #7a4a00;
+      box-shadow: 0 4px 14px rgba(251, 188, 4, 0.20);
+    }
+    .queue-chip.merged {
+      background: #e6f9ea;
+      border-color: rgba(123, 216, 143, 0.85);
+      color: #166534;
+      box-shadow: 0 4px 14px rgba(52, 168, 83, 0.18);
+    }
+
+    .queue-chip.new-chip { animation: chipPop 0.34s var(--spring) both; }
+
+    @keyframes chipPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.92); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .svg-shell {
+      position: relative;
+      height: 590px;
+      margin: 10px 18px 16px;
+      border-radius: 18px;
+      overflow: hidden;
+      background:
+        linear-gradient(var(--board-line) 1px, transparent 1px),
+        linear-gradient(90deg, var(--board-line) 1px, transparent 1px),
+        radial-gradient(circle at 50% 10%, rgba(26, 115, 232, 0.08), transparent 32%),
+        var(--board);
+      background-size: 42px 42px, 42px 42px, auto, auto;
+      border: 1px solid #dadce0;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.70);
+    }
+
+    svg { width: 100%; height: 100%; display: block; }
+
+    .edge {
+      stroke: rgba(95, 99, 104, 0.36);
+      stroke-width: 2;
+      fill: none;
+      stroke-linecap: round;
+      opacity: 0.92;
+      transition: stroke 0.28s var(--ease), stroke-width 0.28s var(--ease), opacity 0.28s var(--ease);
+    }
+
+    .edge.highlight,
+    .edge.active {
+      stroke: var(--yellow);
+      stroke-width: 3.7;
+      filter: drop-shadow(0 0 6px rgba(251, 188, 4, 0.35));
+    }
+
+    .edge.decode {
+      stroke: var(--purple);
+      stroke-width: 4;
+      filter: drop-shadow(0 0 7px rgba(161, 66, 244, 0.36));
+    }
+
+    .edge.new-edge { animation: drawEdge 0.66s var(--ease) both; }
+
+    @keyframes lineIn {
+      from { opacity: 0; }
+      to { opacity: 0.92; }
+    }
+
+    @keyframes drawEdge {
+      from { opacity: 0; stroke-dashoffset: 100; }
+      to { opacity: 1; stroke-dashoffset: 0; }
+    }
+
+    .bit-label {
+      fill: #5f6368;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 900;
+      paint-order: stroke;
+      stroke: #ffffff;
+      stroke-width: 4px;
+    }
+
+    .bit-label.new-bit { animation: fadeUp 0.42s var(--ease) both; }
+
+    .tree-node {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    .node-core,
+    .node-visual {
+      transform-box: fill-box;
+      transform-origin: center;
+      transform-box: fill-box;
+    }
+
+    .tree-node .node-visual {
+      animation: gentleIn 0.40s var(--ease) both;
+    }
+
+    .tree-node circle {
+      fill: var(--board-2);
+      stroke: var(--blue);
+      stroke-width: 2.5;
+      filter: drop-shadow(0 2px 6px rgba(60, 64, 67, 0.16));
+      transition: stroke 0.24s var(--ease), fill 0.24s var(--ease), stroke-width 0.24s var(--ease), filter 0.24s var(--ease);
+    }
+
+    .tree-node.internal circle { stroke: #5f6368; fill: #ffffff; }
+    .tree-node.leaf circle { stroke: var(--blue); fill: #e8f0fe; }
+
+    .tree-node.selected circle {
+      stroke: var(--yellow);
+      fill: #fef7e0;
+      stroke-width: 4;
+      filter: drop-shadow(0 3px 10px rgba(251, 188, 4, 0.26));
+    }
+
+    .tree-node.selected .node-visual {
+      animation: selectedPulse 1.15s ease-in-out infinite alternate;
+    }
+
+    .tree-node.merged circle {
+      stroke: var(--green);
+      fill: #e6f4ea;
+      stroke-width: 4;
+      filter: drop-shadow(0 3px 10px rgba(52, 168, 83, 0.24));
+    }
+
+    .tree-node.merged .node-visual {
+      animation: parentRise 0.72s var(--spring) both;
+    }
+
+    .tree-node.decode circle {
+      stroke: var(--purple);
+      fill: #f3e8fd;
+      stroke-width: 4;
+      filter: drop-shadow(0 3px 10px rgba(161, 66, 244, 0.24));
+    }
+
+    .tree-node.decode .node-visual {
+      animation: decodePulse 0.84s ease-in-out infinite alternate;
+    }
+
+    .tree-node.created .node-visual,
+    .tree-node.new-node .node-visual {
+      animation: nodeCreate 0.70s var(--spring) both;
+    }
+
+    .tree-node text {
+      text-anchor: middle;
+      dominant-baseline: middle;
+      user-select: none;
+    }
+
+    .tree-node .label {
+      fill: #202124;
+      font-size: 12px;
+      font-weight: 760;
+      paint-order: stroke;
+      stroke: rgba(255, 255, 255, 0.72);
+      stroke-width: 2.5px;
+    }
+
+    .tree-node .weight {
+      fill: #5f6368;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 760;
+      paint-order: stroke;
+      stroke: rgba(255, 255, 255, 0.72);
+      stroke-width: 2.5px;
+    }
+
+    .ripple,
+    .ripple-circle {
+      fill: none;
+      stroke: rgba(199, 156, 242, 0.70);
+      stroke-width: 2;
+      animation: ripple 1.1s ease-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    @keyframes gentleIn {
+      from { opacity: 0; transform: scale(0.965); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes nodeCreate {
+      0% { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 6px)) scale(0.58); }
+      58% { opacity: 1; transform: scale(1.10); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes parentRise {
+      0% { opacity: 0; transform: translate(var(--from-x, 0), var(--from-y, 20px)) scale(0.55); }
+      62% { opacity: 1; transform: translateY(-4px) scale(1.08); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes selectedPulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.045); }
+    }
+
+    @keyframes decodePulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.08); }
+    }
+
+    @keyframes ripple {
+      from { r: 27; opacity: 0.68; }
+      to { r: 48; opacity: 0; }
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 34px;
+      color: #5f6368;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .empty-state h3 { margin: 0 0 8px; color: #202124; }
+    .empty-state p { margin: 0; line-height: 1.7; }
+
+    .timeline { padding: 0 18px 18px; }
+    .timeline-labels { display: flex; justify-content: space-between; color: var(--muted); font-family: var(--mono); font-size: 12px; margin-bottom: 5px; }
+
+    .right-panel .card + .card { margin-top: 18px; }
+
+    .explain-box {
+      min-height: 132px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: #f8fafd;
+      padding: 14px;
+      color: #374151;
+      line-height: 1.75;
+      font-size: 14px;
+    }
+
+    .explain-box.enter { animation: textEnter 0.38s var(--ease) both; }
+
+    @keyframes textEnter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    pre {
+      margin: 0;
+      border-radius: 15px;
+      background: var(--board);
+      color: #3c4043;
+      padding: 14px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.82;
+      tab-size: 2;
+    }
+
+    .code-line {
+      display: block;
+      padding: 2px 8px 2px 12px;
+      border-radius: 9px;
+      white-space: pre;
+      transition: background 0.2s var(--ease), color 0.2s var(--ease);
+    }
+
+    .code-line.active {
+      background: #e8f0fe;
+      color: #174ea6;
+      box-shadow: inset 3px 0 0 var(--blue);
+    }
+
+    table { width: 100%; border-collapse: collapse; overflow: hidden; border-radius: 14px; font-size: 13px; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+    th { color: #3c4043; background: #f1f3f4; font-size: 12px; }
+    td { background: #ffffff; }
+    tr:last-child td { border-bottom: 0; }
+
+    .stagger-row { opacity: 0; transform: translateY(7px); animation: rowIn 0.38s var(--ease) forwards; }
+
+    @keyframes rowIn { to { opacity: 1; transform: translateY(0); } }
+
+    .mono { font-family: var(--mono); font-weight: 760; font-variant-numeric: tabular-nums; }
+
+    .status-ok,
+    .status-bad {
+      display: inline-flex;
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: 13px;
+      font-weight: 760;
+      line-height: 1.5;
+    }
+
+    .status-ok { color: #166534; background: #e7f8e9; border: 1px solid rgba(123, 216, 143, 0.6); }
+    .status-bad { color: #991b1b; background: #ffe1de; border: 1px solid rgba(255, 123, 114, 0.38); }
+
+    .decode-output {
+      min-height: 44px;
+      margin-top: 10px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #f8fafd;
+      color: #374151;
+      line-height: 1.68;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      z-index: 20;
+      transform: translateX(-50%) translateY(24px);
+      opacity: 0;
+      pointer-events: none;
+      color: #ffffff;
+      background: #202124;
+      border: 1px solid rgba(32, 33, 36, 0.10);
+      border-radius: 999px;
+      padding: 12px 16px;
+      box-shadow: 0 8px 24px rgba(60, 64, 67, 0.24);
+      font-weight: 760;
+      transition: 0.22s var(--ease);
+    }
+
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 1180px) {
+      header { flex-direction: column; }
+      main { grid-template-columns: 1fr; }
+      .visual-card { min-height: auto; }
+      .svg-shell { height: 540px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-block">
+      <h1>哈夫曼树交互式构建与编码可视化系统</h1>
+      <p>通过逐步动画展示 Huffman Tree 的构建过程，同时呈现贪心选择思想、WPL 累计代价、前缀码验证、压缩率对比与解码路径演示。</p>
+    </div>
+    <div class="badge">Data Structure · Single HTML</div>
+  </header>
+
+  <main>
+    <aside class="card">
+      <div class="card-header"><h2>输入与控制</h2></div>
+      <div class="card-body">
+        <label class="section-title" for="freqInput">字符与频率</label>
+        <textarea id="freqInput" spellcheck="false">a:45 b:13 c:12 d:16 e:9 f:5</textarea>
+        <div class="hint">支持格式：<span class="mono">a:45 b:13 c:12</span>，也支持逗号、分号或换行分隔。频率必须为正数。</div>
+
+        <div class="button-row">
+          <button class="primary" id="buildBtn">生成步骤</button>
+          <button class="ghost" id="sampleBtn">经典示例</button>
+          <button class="ghost" id="textSampleBtn">文本示例</button>
+        </div>
+
+        <div class="section-title">动画控制</div>
+        <div class="button-row">
+          <button id="prevBtn">上一步</button>
+          <button class="success" id="nextBtn">下一步</button>
+          <button id="playBtn">自动播放</button>
+          <button class="danger" id="resetBtn">重置</button>
+        </div>
+
+        <div class="slider-block">
+          <label class="hint" for="speedRange">播放速度：<span id="speedText" class="mono">900ms / 步</span></label>
+          <input type="range" id="speedRange" min="350" max="1800" value="900" step="50" />
+        </div>
+
+        <div class="metric-grid">
+          <div class="metric"><small>当前步骤</small><strong id="metricStep" class="num">0 / 0</strong></div>
+          <div class="metric"><small>剩余森林节点</small><strong id="metricQueue" class="num">0</strong></div>
+          <div class="metric"><small>本步合并代价</small><strong id="metricCost" class="num">0</strong></div>
+          <div class="metric"><small>累计 WPL</small><strong id="metricWpl" class="num">0</strong></div>
+        </div>
+
+        <div class="footer-note">WPL 可以通过每次合并代价累加得到；每次合并会让两个子树中的所有叶子深度增加 1。</div>
+      </div>
+    </aside>
+
+    <section class="card visual-card">
+      <div class="card-header visual-topbar">
+        <h2>构建过程可视化</h2>
+        <div class="step-pill" id="stepPill">尚未生成</div>
+      </div>
+      <div class="global-progress"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="queue-wrap">
+        <div class="queue-title">当前候选节点队列 / 森林</div>
+        <div class="queue-list" id="queueList"></div>
+      </div>
+      <div class="svg-shell">
+        <svg id="treeSvg" role="img" aria-label="哈夫曼树可视化区域"></svg>
+        <div class="empty-state" id="emptyState"><div><h3>点击“生成步骤”开始演示</h3><p>系统会逐步选择权值最小的两个节点，合并并重新加入候选队列。</p></div></div>
+      </div>
+      <div class="timeline">
+        <div class="timeline-labels"><span>Start</span><span id="timelineText">Step 0</span><span>Done</span></div>
+        <input type="range" id="timelineRange" min="0" max="0" value="0" />
+      </div>
+    </section>
+
+    <aside class="right-panel">
+      <section class="card"><div class="card-header"><h2>当前步骤解释</h2></div><div class="card-body"><div class="explain-box" id="explainBox">等待生成哈夫曼树步骤。</div></div></section>
+      <section class="card"><div class="card-header"><h2>伪代码同步高亮</h2></div><div class="card-body"><pre id="pseudoCode"></pre></div></section>
+      <section class="card"><div class="card-header"><h2>编码表与前缀码验证</h2></div><div class="card-body"><div id="codeTableWrap" class="hint">构建完成后显示编码表。</div><div id="prefixStatus"></div></div></section>
+      <section class="card"><div class="card-header"><h2>压缩效果对比</h2></div><div class="card-body"><div id="compressionWrap" class="hint">构建完成后显示固定长度编码与哈夫曼编码 bit 数对比。</div></div></section>
+      <section class="card">
+        <div class="card-header"><h2>解码路径演示</h2></div>
+        <div class="card-body">
+          <input id="decodeInput" type="text" placeholder="输入 0/1 编码串，例如 101100" />
+          <div class="button-row"><button id="decodeBtn" class="primary">开始解码</button><button id="fillDecodeBtn" class="ghost">填入示例</button></div>
+          <div class="decode-output" id="decodeOutput">请先完成哈夫曼树构建。</div>
+          <div class="footer-note">解码时从根节点出发，0 走左边，1 走右边，到达叶子节点后输出字符并回到根节点。</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      nodesById: new Map(),
+      steps: [],
+      currentStep: 0,
+      rootId: null,
+      codes: {},
+      leaves: [],
+      playingTimer: null,
+      decodeTimer: null,
+      decodeHighlightNode: null,
+      decodeVisitedNodes: new Set(),
+      decodeHighlightEdges: new Set(),
+      seenNodeIds: new Set(),
+      seenEdgeIds: new Set(),
+      previousNodePositions: new Map(),
+      previousMetricValues: new Map(),
+      metricAnimationFrames: new Map(),
+      lastExplainStep: -1
+    };
+
+    const els = {};
+    ['freqInput','buildBtn','sampleBtn','textSampleBtn','prevBtn','nextBtn','playBtn','resetBtn','speedRange','speedText','timelineRange','timelineText','progressFill','treeSvg','emptyState','queueList','stepPill','explainBox','pseudoCode','codeTableWrap','prefixStatus','compressionWrap','metricStep','metricQueue','metricCost','metricWpl','decodeInput','decodeBtn','fillDecodeBtn','decodeOutput','toast'].forEach(id => els[id] = document.getElementById(id));
+
+    const pseudoLines = [
+      'Huffman(C):',
+      '  Q = C                           // 将所有字符节点放入最小优先队列',
+      '  for i = 1 to n - 1:',
+      '      x = Extract-Min(Q)           // 取出权值最小的节点',
+      '      y = Extract-Min(Q)           // 再取出权值次小的节点',
+      '      z = new Node(x.freq + y.freq)',
+      '      z.left = x; z.right = y',
+      '      Insert(Q, z)                 // 合并节点重新入队',
+      '  return Extract-Min(Q)            // 返回根节点'
+    ];
+
+    function parseInput(raw) {
+      let normalized = String(raw).split(String.fromCharCode(10)).join(' ');
+      normalized = normalized.split(String.fromCharCode(13)).join(' ');
+      normalized = normalized.split(String.fromCharCode(9)).join(' ');
+      normalized = normalized.split('，').join(' ').split('；').join(' ').split(';').join(' ').split(',').join(' ').trim();
+      if (!normalized) throw new Error('请输入至少两个字符及频率。');
+      const tokens = normalized.split(' ').map(x => x.trim()).filter(Boolean);
+      const pairs = [];
+      const seen = new Set();
+      for (const token of tokens) {
+        let pos = token.indexOf(':');
+        if (pos < 0) pos = token.indexOf('=');
+        if (pos < 0) throw new Error('无法识别输入片段：“' + token + '”。请使用 a:45 这样的格式。');
+        const label = token.slice(0, pos).trim();
+        const weight = Number(token.slice(pos + 1).trim());
+        if (!label) throw new Error('字符不能为空。');
+        if (!Number.isFinite(weight) || weight <= 0) throw new Error('“' + label + '” 的频率必须为正数。');
+        if (seen.has(label)) throw new Error('字符“' + label + '”重复出现，请合并频率后再输入。');
+        seen.add(label);
+        pairs.push({ label, weight });
+      }
+      if (pairs.length < 2) throw new Error('哈夫曼树至少需要两个字符节点。');
+      return pairs;
+    }
+
+    function buildHuffmanSteps(pairs) {
+      const nodesById = new Map();
+      let idCounter = 0;
+      const makeNode = item => {
+        const id = 'n' + idCounter++;
+        const node = { id, label: item.label, weight: item.weight, left: item.left || null, right: item.right || null, isLeaf: Boolean(item.isLeaf) };
+        nodesById.set(id, node);
+        return node;
+      };
+      let queue = pairs.map(item => makeNode({ label: item.label, weight: item.weight, isLeaf: true }));
+      const leaves = queue.map(node => node.id);
+      const steps = [];
+      let cumulativeWpl = 0;
+      queue = sortQueue(queue);
+      steps.push({ type: 'init', phase: '初始化', queueIds: queue.map(n => n.id), selectedIds: [], mergedId: null, cost: 0, cumulativeWpl, activeLines: [0, 1], explanation: '初始化：将所有字符作为叶子节点放入最小优先队列。接下来每一轮会先高亮当前权值最小的两个节点，再把它们合并成新的父节点并放回队列。' });
+      let round = 1;
+      while (queue.length > 1) {
+        queue = sortQueue(queue);
+        const beforeQueueIds = queue.map(n => n.id);
+        const x = queue.shift();
+        const y = queue.shift();
+        const nextWeight = x.weight + y.weight;
+        steps.push({
+          type: 'select',
+          phase: '选择节点',
+          round,
+          queueIds: beforeQueueIds,
+          selectedIds: [x.id, y.id],
+          mergedId: null,
+          cost: nextWeight,
+          cumulativeWpl,
+          activeLines: [2, 3, 4],
+          explanation: '第 ' + round + ' 轮选择：队列已按权值从小到大排列，先取出当前最小的 “' + nodeDisplay(x) + '”，再取出次小的 “' + nodeDisplay(y) + '”。这两个节点会在下一步合并，合并后的新权值为 ' + formatNumber(nextWeight) + '。'
+        });
+        const parent = makeNode({ label: 'T' + round, weight: x.weight + y.weight, left: x.id, right: y.id, isLeaf: false });
+        cumulativeWpl += parent.weight;
+        queue.push(parent);
+        queue = sortQueue(queue);
+        steps.push({
+          type: 'merge',
+          phase: '合并入队',
+          round,
+          queueIds: queue.map(n => n.id),
+          selectedIds: [x.id, y.id],
+          mergedId: parent.id,
+          cost: parent.weight,
+          cumulativeWpl,
+          activeLines: [2, 3, 4, 5, 6, 7],
+          explanation: '第 ' + round + ' 轮：当前权值最小的两个节点是 “' + nodeDisplay(x) + '” 和 “' + nodeDisplay(y) + '”。根据哈夫曼算法的贪心选择性质，频率最低的两个节点可以放在最深层并互为兄弟。因此将它们合并为新节点 “' + parent.label + '(' + formatNumber(parent.weight) + ')”，本步合并代价为 ' + formatNumber(parent.weight) + '，累计 WPL 为 ' + formatNumber(cumulativeWpl) + '。'
+        });
+        round++;
+      }
+      const rootId = queue[0].id;
+      steps.push({ type: 'done', phase: '完成', queueIds: [rootId], selectedIds: [], mergedId: rootId, cost: 0, cumulativeWpl, activeLines: [8], explanation: '构建完成：队列中只剩下一个节点，它就是哈夫曼树的根节点。现在可以根据从根到叶子的 0/1 路径生成每个字符的哈夫曼编码。' });
+      return { nodesById, steps, rootId, leaves };
+    }
+
+    function sortQueue(queue) { return [...queue].sort((a, b) => a.weight - b.weight || String(a.label).localeCompare(String(b.label), 'zh-CN')); }
+    function nodeDisplay(node) { return node.label + '(' + formatNumber(node.weight) + ')'; }
+
+    function renderPseudo(activeLines = []) {
+      els.pseudoCode.innerHTML = pseudoLines.map((line, index) => '<span class="' + (activeLines.includes(index) ? 'code-line active' : 'code-line') + '">' + escapeHtml(line) + '</span>').join('');
+    }
+
+    function generateCodes(rootId) {
+      const codes = {};
+      function dfs(id, path) {
+        const node = state.nodesById.get(id);
+        if (!node) return;
+        if (node.isLeaf) { codes[node.label] = path || '0'; return; }
+        if (node.left) dfs(node.left, path + '0');
+        if (node.right) dfs(node.right, path + '1');
+      }
+      dfs(rootId, '');
+      return codes;
+    }
+
+    function verifyPrefixCode(codes) {
+      const entries = Object.entries(codes);
+      for (let i = 0; i < entries.length; i++) {
+        for (let j = 0; j < entries.length; j++) {
+          if (i === j) continue;
+          if (entries[j][1].startsWith(entries[i][1])) return { ok: false, message: '不是前缀码：“' + entries[i][0] + '” 的编码 ' + entries[i][1] + ' 是 “' + entries[j][0] + '” 的编码 ' + entries[j][1] + ' 的前缀。' };
+        }
+      }
+      return { ok: true, message: '满足前缀码性质：没有任何字符的编码是另一个字符编码的前缀。' };
+    }
+
+    function getLeafDataSorted() {
+      return state.leaves.map(id => state.nodesById.get(id)).filter(Boolean).sort((a, b) => b.weight - a.weight || String(a.label).localeCompare(String(b.label), 'zh-CN'));
+    }
+
+    function computeCompressionStats() {
+      const leaves = getLeafDataSorted();
+      const n = leaves.length;
+      const fixedBitsPerChar = Math.ceil(Math.log2(n));
+      const totalFrequency = leaves.reduce((sum, node) => sum + node.weight, 0);
+      const fixedTotal = totalFrequency * fixedBitsPerChar;
+      const huffmanTotal = leaves.reduce((sum, node) => sum + node.weight * state.codes[node.label].length, 0);
+      const saved = fixedTotal - huffmanTotal;
+      const ratio = fixedTotal === 0 ? 0 : saved / fixedTotal * 100;
+      const averageLen = totalFrequency === 0 ? 0 : huffmanTotal / totalFrequency;
+      return { n, fixedBitsPerChar, totalFrequency, fixedTotal, huffmanTotal, saved, ratio, averageLen };
+    }
+
+    function renderAll() {
+      const step = state.steps[state.currentStep];
+      renderPseudo(step ? step.activeLines : []);
+      renderQueue(step);
+      renderTree(step);
+      renderMetrics(step);
+      renderExplanation(step);
+      renderResultsIfDone();
+      updateButtons();
+    }
+
+    function renderQueue(step) {
+      const previous = new Map();
+      [...els.queueList.children].forEach(child => { if (child.dataset.key) previous.set(child.dataset.key, child.getBoundingClientRect()); });
+      els.queueList.innerHTML = '';
+      if (!step) return;
+      for (const id of step.queueIds) {
+        const node = state.nodesById.get(id);
+        const chip = document.createElement('div');
+        chip.className = 'queue-chip';
+        chip.dataset.key = id;
+        if (!previous.has(id)) chip.classList.add('new-chip');
+        if (step.selectedIds.includes(id)) chip.classList.add('selected');
+        if (step.mergedId === id && step.type !== 'done') chip.classList.add('merged');
+        chip.innerHTML = '<span>' + escapeHtml(node.label) + '</span><strong>' + formatNumber(node.weight) + '</strong>';
+        els.queueList.appendChild(chip);
+      }
+      requestAnimationFrame(() => {
+        [...els.queueList.children].forEach(child => {
+          const first = previous.get(child.dataset.key);
+          if (!first) return;
+          const last = child.getBoundingClientRect();
+          const dx = first.left - last.left;
+          const dy = first.top - last.top;
+          if (Math.abs(dx) + Math.abs(dy) < 1) return;
+          child.animate([{ transform: 'translate(' + dx + 'px, ' + dy + 'px)' }, { transform: 'translate(0, 0)' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' });
+        });
+      });
+    }
+
+    function renderTree(step, preserveDecode = false) {
+      const svg = els.treeSvg;
+      svg.innerHTML = '';
+      if (!preserveDecode) { state.decodeHighlightEdges.clear(); state.decodeHighlightNode = null; state.decodeVisitedNodes.clear(); }
+      if (!step || step.queueIds.length === 0) { els.emptyState.style.display = 'grid'; return; }
+      els.emptyState.style.display = 'none';
+      appendSvgDefs(svg);
+      const width = svg.clientWidth || 900;
+      const height = svg.clientHeight || 560;
+      svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+      const roots = step.queueIds.map(id => state.nodesById.get(id)).filter(Boolean);
+      const layouts = roots.map(root => buildLayout(root.id));
+      const totalUnits = layouts.reduce((sum, layout) => sum + layout.widthUnits, 0) + Math.max(0, layouts.length - 1) * 0.85;
+      const unit = Math.max(42, Math.min(86, (width - 72) / Math.max(1, totalUnits)));
+      const levelGap = Math.max(74, Math.min(106, (height - 90) / Math.max(1, getMaxDepths(layouts))));
+      let currentX = 36;
+      const positioned = new Map();
+      const rootEntries = [];
+      const previousPositions = new Map(state.previousNodePositions);
+      for (const layout of layouts) {
+        const treeWidth = layout.widthUnits * unit;
+        const edges = [];
+        assignPositions(layout, currentX, 48, unit, levelGap, positioned, edges);
+        rootEntries.push({ layout, edges });
+        currentX += treeWidth + unit * 0.85;
+      }
+      for (const entry of rootEntries) {
+        const treeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        treeGroup.setAttribute('class', 'tree-root');
+        svg.appendChild(treeGroup);
+        animateTreeMove(treeGroup, entry.layout, positioned, previousPositions);
+        for (const edge of entry.edges) drawEdge(treeGroup, edge, positioned);
+        for (const id of collectLayoutIds(entry.layout)) {
+          const pos = positioned.get(id);
+          if (pos) drawNode(treeGroup, id, pos, step, positioned);
+        }
+      }
+      state.previousNodePositions = positioned;
+    }
+
+    function appendSvgDefs(svg) {
+      const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      defs.innerHTML = '<radialGradient id="leafGradient" cx="32%" cy="24%" r="72%"><stop offset="0%" stop-color="#ecfeff"/><stop offset="42%" stop-color="#5eead4"/><stop offset="100%" stop-color="#0f766e"/></radialGradient><radialGradient id="internalGradient" cx="32%" cy="24%" r="72%"><stop offset="0%" stop-color="#f8fafc"/><stop offset="44%" stop-color="#60a5fa"/><stop offset="100%" stop-color="#1e3a8a"/></radialGradient><radialGradient id="selectedGradient" cx="30%" cy="24%" r="75%"><stop offset="0%" stop-color="#fff7ed"/><stop offset="45%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#be123c"/></radialGradient><radialGradient id="mergedGradient" cx="32%" cy="24%" r="74%"><stop offset="0%" stop-color="#f0fdfa"/><stop offset="45%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#7c3aed"/></radialGradient><radialGradient id="decodeGradient" cx="32%" cy="24%" r="74%"><stop offset="0%" stop-color="#faf5ff"/><stop offset="42%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#6d28d9"/></radialGradient><filter id="softShadow" x="-60%" y="-60%" width="220%" height="220%"><feDropShadow dx="0" dy="10" stdDeviation="6" flood-color="#000000" flood-opacity="0.32"/></filter><filter id="selectedGlow" x="-90%" y="-90%" width="280%" height="280%"><feDropShadow dx="0" dy="0" stdDeviation="8" flood-color="#fbbf24" flood-opacity="0.85"/><feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#000000" flood-opacity="0.35"/></filter><filter id="mergedGlow" x="-90%" y="-90%" width="280%" height="280%"><feDropShadow dx="0" dy="0" stdDeviation="9" flood-color="#5eead4" flood-opacity="0.82"/><feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#000000" flood-opacity="0.36"/></filter><filter id="decodeGlow" x="-90%" y="-90%" width="280%" height="280%"><feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#a78bfa" flood-opacity="0.88"/><feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#000000" flood-opacity="0.36"/></filter>';
+      svg.appendChild(defs);
+    }
+
+    function drawEdge(container, edge, positioned) {
+      const from = positioned.get(edge.from);
+      const to = positioned.get(edge.to);
+      if (!from || !to) return;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', from.x);
+      line.setAttribute('y1', from.y + 19);
+      line.setAttribute('x2', to.x);
+      line.setAttribute('y2', to.y - 19);
+      const edgeKey = edge.from + '-' + edge.to;
+      let className = edgeClass(edge.from, edge.to);
+      if (!state.seenEdgeIds.has(edgeKey)) className += ' new-edge';
+      line.setAttribute('class', className);
+      line.setAttribute('pathLength', '1');
+      container.appendChild(line);
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('x', (from.x + to.x) / 2 + (edge.bit === '1' ? 8 : -8));
+      label.setAttribute('y', (from.y + to.y) / 2 - 4);
+      label.setAttribute('class', 'bit-label' + (!state.seenEdgeIds.has(edgeKey) ? ' new-bit' : ''));
+      label.textContent = edge.bit;
+      container.appendChild(label);
+      state.seenEdgeIds.add(edgeKey);
+    }
+
+    function drawNode(container, id, pos, step, positioned) {
+      const node = state.nodesById.get(id);
+      const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const firstAppear = !state.seenNodeIds.has(id);
+      group.setAttribute('class', nodeClass(node, step, firstAppear));
+      group.setAttribute('transform', 'translate(' + pos.x + ', ' + pos.y + ')');
+
+      const inner = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      inner.setAttribute('class', 'node-visual');
+
+      const parentId = findParentId(id);
+      if (firstAppear && parentId && positioned && positioned.has(parentId) && step.mergedId !== id) {
+        const parentPos = positioned.get(parentId);
+        inner.style.setProperty('--from-x', formatPx(parentPos.x - pos.x));
+        inner.style.setProperty('--from-y', formatPx(parentPos.y - pos.y));
+      }
+
+      if (step.mergedId === id && step.type === 'merge' && node.left && node.right && positioned && positioned.has(node.left) && positioned.has(node.right)) {
+        const leftPos = positioned.get(node.left);
+        const rightPos = positioned.get(node.right);
+        inner.style.setProperty('--from-x', formatPx((leftPos.x + rightPos.x) / 2 - pos.x));
+        inner.style.setProperty('--from-y', formatPx((leftPos.y + rightPos.y) / 2 - pos.y));
+      }
+
+      if (state.decodeHighlightNode === node.id) {
+        const ripple = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ripple.setAttribute('class', 'ripple-circle');
+        ripple.setAttribute('r', node.isLeaf ? 26 : 28);
+        inner.appendChild(ripple);
+      }
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('r', node.isLeaf ? 25 : 27);
+      inner.appendChild(circle);
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('class', 'label');
+      label.setAttribute('y', -6);
+      label.textContent = node.label;
+      inner.appendChild(label);
+      const weight = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      weight.setAttribute('class', 'weight');
+      weight.setAttribute('y', 11);
+      weight.textContent = formatNumber(node.weight);
+      inner.appendChild(weight);
+      group.appendChild(inner);
+      container.appendChild(group);
+      state.seenNodeIds.add(id);
+    }
+
+    function animateTreeMove(group, layout, positioned, previousPositions) {
+      let current = positioned.get(layout.id);
+      let previous = previousPositions.get(layout.id);
+      if (!previous && layout.children.length === 2) {
+        previous = averagePosition(layout.children.map(child => previousPositions.get(child.id)).filter(Boolean));
+        current = averagePosition(layout.children.map(child => positioned.get(child.id)).filter(Boolean));
+      }
+      if (!current) return;
+      if (!previous) return;
+      const bounds = getLayoutBounds(layout, positioned);
+      const dx = previous.x - current.x;
+      const dy = Math.max(previous.y - current.y, 30 - bounds.minY);
+      if (Math.abs(dx) + Math.abs(dy) < 1) return;
+      const animation = document.createElementNS('http://www.w3.org/2000/svg', 'animateTransform');
+      animation.setAttribute('attributeName', 'transform');
+      animation.setAttribute('type', 'translate');
+      animation.setAttribute('from', formatNumber(dx) + ' ' + formatNumber(dy));
+      animation.setAttribute('to', '0 0');
+      animation.setAttribute('dur', '0.46s');
+      animation.setAttribute('fill', 'freeze');
+      group.appendChild(animation);
+      animation.beginElement();
+    }
+
+    function averagePosition(points) {
+      if (!points.length) return null;
+      return {
+        x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+        y: points.reduce((sum, point) => sum + point.y, 0) / points.length
+      };
+    }
+
+    function getLayoutBounds(layout, positioned) {
+      const points = collectLayoutIds(layout).map(id => positioned.get(id)).filter(Boolean);
+      return {
+        minY: Math.min(...points.map(point => point.y)),
+        maxY: Math.max(...points.map(point => point.y))
+      };
+    }
+
+    function collectLayoutIds(layout) {
+      const ids = [layout.id];
+      for (const child of layout.children) ids.push(...collectLayoutIds(child));
+      return ids;
+    }
+
+    function buildLayout(id) {
+      const node = state.nodesById.get(id);
+      if (!node || node.isLeaf) return { id, children: [], widthUnits: 1, depth: 0 };
+      const left = buildLayout(node.left);
+      const right = buildLayout(node.right);
+      return { id, children: [left, right], widthUnits: Math.max(1, left.widthUnits + right.widthUnits), depth: 1 + Math.max(left.depth, right.depth) };
+    }
+
+    function getMaxDepths(layouts) { return Math.max(1, ...layouts.map(layout => layout.depth)); }
+
+    function assignPositions(layout, startX, startY, unit, levelGap, positioned, edges) {
+      const widthPx = layout.widthUnits * unit;
+      const x = startX + widthPx / 2;
+      const y = startY;
+      positioned.set(layout.id, { x, y });
+      if (layout.children.length === 2) {
+        const left = layout.children[0];
+        const right = layout.children[1];
+        assignPositions(left, startX, startY + levelGap, unit, levelGap, positioned, edges);
+        assignPositions(right, startX + left.widthUnits * unit, startY + levelGap, unit, levelGap, positioned, edges);
+        edges.push({ from: layout.id, to: left.id, bit: '0' });
+        edges.push({ from: layout.id, to: right.id, bit: '1' });
+      }
+    }
+
+    function nodeClass(node, step, firstAppear = false) {
+      const classes = ['tree-node'];
+      if (node.isLeaf) classes.push('leaf');
+      else classes.push('internal');
+
+      // 只有真正第一次出现的节点才播放弹出动画，避免每一步重绘时整棵树反复跳动。
+      if (firstAppear) classes.push('new-node');
+
+      if (step.selectedIds.includes(node.id)) classes.push('selected');
+      if (step.mergedId === node.id && step.type !== 'done') classes.push('merged');
+      else if (firstAppear && findParentId(node.id)) classes.push('appear-from-parent');
+      if (state.decodeHighlightNode === node.id || state.decodeVisitedNodes.has(node.id)) classes.push('decode');
+      return classes.join(' ');
+    }
+
+    function findParentId(id) {
+      for (const node of state.nodesById.values()) {
+        if (node.left === id || node.right === id) return node.id;
+      }
+      return null;
+    }
+
+    function edgeClass(from, to) { return state.decodeHighlightEdges.has(from + '-' + to) ? 'edge highlight' : 'edge'; }
+
+    function renderMetrics(step) {
+      const total = Math.max(0, state.steps.length - 1);
+      const current = state.currentStep;
+      animateMetric(els.metricStep, current + ' / ' + total);
+      animateMetric(els.metricQueue, step ? step.queueIds.length : 0);
+      animateMetric(els.metricCost, step ? formatNumber(step.cost) : 0);
+      animateMetric(els.metricWpl, step ? formatNumber(step.cumulativeWpl) : 0);
+      const label = getStepLabel(step, current);
+      els.stepPill.textContent = label;
+      els.timelineText.textContent = label;
+      els.timelineRange.max = Math.max(0, state.steps.length - 1);
+      els.timelineRange.value = current;
+      els.progressFill.style.width = total === 0 ? '0%' : current / total * 100 + '%';
+    }
+
+    function getStepLabel(step, index) {
+      if (!step) return '尚未生成';
+      if (step.type === 'init') return 'Step ' + index + ' · 初始化';
+      if (step.type === 'select') return '第 ' + step.round + ' 轮 · 选择';
+      if (step.type === 'merge') return '第 ' + step.round + ' 轮 · 合并';
+      if (step.type === 'done') return '构建完成';
+      return 'Step ' + index;
+    }
+
+    function animateMetric(el, value) {
+      const next = String(value);
+      const previous = state.previousMetricValues.get(el.id);
+      if (previous === next) return;
+      if (state.metricAnimationFrames.has(el.id)) cancelAnimationFrame(state.metricAnimationFrames.get(el.id));
+
+      const startNumber = Number(previous);
+      const endNumber = Number(next);
+      const canRollValue = previous !== undefined && Number.isFinite(startNumber) && Number.isFinite(endNumber) && !next.includes('/');
+
+      if (canRollValue) {
+        const startedAt = performance.now();
+        const duration = 460;
+        const tick = now => {
+          const t = Math.min(1, (now - startedAt) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          el.textContent = formatNumber(startNumber + (endNumber - startNumber) * eased);
+          if (t < 1) state.metricAnimationFrames.set(el.id, requestAnimationFrame(tick));
+          else {
+            el.textContent = next;
+            state.metricAnimationFrames.delete(el.id);
+          }
+        };
+        state.metricAnimationFrames.set(el.id, requestAnimationFrame(tick));
+      } else {
+        el.textContent = next;
+      }
+
+      state.previousMetricValues.set(el.id, next);
+      el.classList.remove('roll');
+      void el.offsetWidth;
+      el.classList.add('roll');
+    }
+
+    function renderExplanation(step) {
+      if (!step) { els.explainBox.textContent = '等待生成哈夫曼树步骤。'; return; }
+      if (step.type === 'init') els.explainBox.innerHTML = '<strong>初始化：</strong>' + escapeHtml(step.explanation);
+      else if (step.type === 'done') els.explainBox.innerHTML = '<strong>完成：</strong>' + escapeHtml(step.explanation);
+      else if (step.type === 'select') els.explainBox.innerHTML = '<strong>选择阶段：</strong><br>' + escapeHtml(step.explanation);
+      else els.explainBox.innerHTML = '<strong>贪心选择说明：</strong><br>' + escapeHtml(step.explanation);
+      if (state.lastExplainStep !== state.currentStep) {
+        els.explainBox.classList.remove('enter');
+        void els.explainBox.offsetWidth;
+        els.explainBox.classList.add('enter');
+        state.lastExplainStep = state.currentStep;
+      }
+    }
+
+    function renderResultsIfDone() {
+      const done = state.steps.length > 0 && state.currentStep === state.steps.length - 1;
+      if (!done) {
+        els.codeTableWrap.innerHTML = '构建完成后显示编码表。';
+        els.prefixStatus.innerHTML = '';
+        els.compressionWrap.innerHTML = '构建完成后显示固定长度编码与哈夫曼编码 bit 数对比。';
+        return;
+      }
+      state.codes = generateCodes(state.rootId);
+      renderCodeTable();
+      renderPrefixStatus();
+      renderCompression();
+    }
+
+    function renderCodeTable() {
+      const leaves = getLeafDataSorted();
+      const rows = leaves.map((node, index) => '<tr class="stagger-row" style="animation-delay:' + index * 40 + 'ms"><td>' + escapeHtml(node.label) + '</td><td class="mono">' + formatNumber(node.weight) + '</td><td class="mono">' + state.codes[node.label] + '</td><td class="mono">' + state.codes[node.label].length + '</td></tr>').join('');
+      els.codeTableWrap.innerHTML = '<table><thead><tr><th>字符</th><th>频率</th><th>编码</th><th>码长</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+
+    function renderPrefixStatus() {
+      const result = verifyPrefixCode(state.codes);
+      els.prefixStatus.innerHTML = '<div class="' + (result.ok ? 'status-ok' : 'status-bad') + '">' + escapeHtml(result.message) + '</div>';
+    }
+
+    function renderCompression() {
+      const s = computeCompressionStats();
+      const rows = [
+        ['字符种类数', s.n],
+        ['固定长度编码位数', s.fixedBitsPerChar + ' bit / 字符'],
+        ['总频率', formatNumber(s.totalFrequency)],
+        ['固定长度总 bit 数', formatNumber(s.fixedTotal) + ' bit'],
+        ['哈夫曼编码总 bit 数', formatNumber(s.huffmanTotal) + ' bit'],
+        ['平均编码长度', formatNumber(s.averageLen) + ' bit / 字符'],
+        ['节省 bit 数', formatNumber(s.saved) + ' bit'],
+        ['压缩率', formatNumber(s.ratio) + '%']
+      ];
+      els.compressionWrap.innerHTML = '<table><tbody>' + rows.map((row, index) => '<tr class="stagger-row" style="animation-delay:' + index * 40 + 'ms"><th>' + row[0] + '</th><td class="mono">' + row[1] + '</td></tr>').join('') + '</tbody></table>';
+    }
+
+    function updateButtons() {
+      const hasSteps = state.steps.length > 0;
+      els.prevBtn.disabled = !hasSteps || state.currentStep <= 0;
+      els.nextBtn.disabled = !hasSteps || state.currentStep >= state.steps.length - 1;
+      els.playBtn.disabled = !hasSteps || state.currentStep >= state.steps.length - 1;
+      els.resetBtn.disabled = !hasSteps;
+      els.timelineRange.disabled = !hasSteps;
+    }
+
+    function buildFromInput() {
+      stopAutoPlay();
+      stopDecodeAnimation();
+      try {
+        const built = buildHuffmanSteps(parseInput(els.freqInput.value));
+        state.nodesById = built.nodesById;
+        state.steps = built.steps;
+        state.rootId = built.rootId;
+        state.leaves = built.leaves;
+        state.codes = {};
+        state.currentStep = 0;
+        state.previousMetricValues.clear();
+        state.metricAnimationFrames.forEach(frame => cancelAnimationFrame(frame));
+        state.metricAnimationFrames.clear();
+        state.seenNodeIds.clear();
+        state.seenEdgeIds.clear();
+        state.previousNodePositions.clear();
+        state.decodeVisitedNodes.clear();
+        state.lastExplainStep = -1;
+        els.decodeOutput.textContent = '请先完成哈夫曼树构建，再进行解码演示。';
+        renderAll();
+        showToast('已生成哈夫曼树构建步骤');
+      } catch (error) { showToast(error.message || '输入格式有误'); }
+    }
+
+    function nextStep() { if (state.currentStep < state.steps.length - 1) { state.currentStep++; stopDecodeAnimation(); renderAll(); } }
+    function prevStep() { if (state.currentStep > 0) { state.currentStep--; stopDecodeAnimation(); renderAll(); } }
+    function resetStep() {
+      stopAutoPlay();
+      stopDecodeAnimation();
+      state.currentStep = 0;
+      state.seenNodeIds.clear();
+      state.seenEdgeIds.clear();
+      state.previousNodePositions.clear();
+      renderAll();
+    }
+
+    function toggleAutoPlay() {
+      if (state.playingTimer) { stopAutoPlay(); return; }
+      els.playBtn.textContent = '暂停播放';
+      els.progressFill.classList.add('playing');
+      state.playingTimer = setInterval(() => {
+        if (state.currentStep >= state.steps.length - 1) { stopAutoPlay(); return; }
+        state.currentStep++;
+        renderAll();
+      }, Number(els.speedRange.value));
+    }
+
+    function stopAutoPlay() {
+      if (state.playingTimer) { clearInterval(state.playingTimer); state.playingTimer = null; }
+      els.playBtn.textContent = '自动播放';
+      els.progressFill.classList.remove('playing');
+    }
+
+    function ensureDone() {
+      if (!state.steps.length || state.currentStep !== state.steps.length - 1) { showToast('请先将哈夫曼树构建到最后一步'); return false; }
+      return true;
+    }
+
+    function startDecodeAnimation() {
+      if (!ensureDone()) return;
+      stopAutoPlay();
+      stopDecodeAnimation(false);
+      const bits = els.decodeInput.value.trim();
+      if (!isBinaryString(bits)) { showToast('解码串只能包含 0 和 1'); return; }
+      let index = 0;
+      let currentId = state.rootId;
+      let output = '';
+      const explanation = [];
+      const step = state.steps[state.currentStep];
+      state.decodeVisitedNodes = new Set([state.rootId]);
+      els.decodeOutput.innerHTML = '开始解码：从根节点出发。';
+      state.decodeTimer = setInterval(() => {
+        const currentNode = state.nodesById.get(currentId);
+        if (index >= bits.length) {
+          if (currentId !== state.rootId) els.decodeOutput.innerHTML = '<strong>解码中止：</strong>编码串在中间节点结束，说明输入串不完整。已输出：<span class="mono">' + escapeHtml(output) + '</span>';
+          else els.decodeOutput.innerHTML = '<strong>解码完成：</strong><span class="mono">' + escapeHtml(output) + '</span><br>' + explanation.join('<br>');
+          stopDecodeAnimation(false);
+          return;
+        }
+        const bit = bits[index];
+        const nextId = bit === '0' ? currentNode.left : currentNode.right;
+        if (!nextId) { els.decodeOutput.innerHTML = '<strong>解码失败：</strong>当前路径不存在。请检查编码串是否由当前哈夫曼树生成。'; stopDecodeAnimation(false); return; }
+        state.decodeHighlightNode = nextId;
+        state.decodeVisitedNodes.add(nextId);
+        state.decodeHighlightEdges.add(currentId + '-' + nextId);
+        renderTree(step, true);
+        const nextNode = state.nodesById.get(nextId);
+        explanation.push('读取 ' + bit + '：从 ' + currentNode.label + ' 走到 ' + nextNode.label);
+        if (nextNode.isLeaf) { output += nextNode.label; explanation.push('到达叶子节点 “' + nextNode.label + '”，输出该字符并回到根节点。'); currentId = state.rootId; }
+        else currentId = nextId;
+        els.decodeOutput.innerHTML = '<strong>当前输出：</strong><span class="mono">' + escapeHtml(output) + '</span><br>' + explanation.slice(-4).join('<br>');
+        index++;
+      }, Math.max(420, Number(els.speedRange.value) * 0.75));
+    }
+
+    function isBinaryString(text) {
+      if (!text) return false;
+      for (const ch of text) if (ch !== '0' && ch !== '1') return false;
+      return true;
+    }
+
+    function stopDecodeAnimation(clearVisual = true) {
+      if (state.decodeTimer) { clearInterval(state.decodeTimer); state.decodeTimer = null; }
+      if (clearVisual) { state.decodeHighlightNode = null; state.decodeHighlightEdges.clear(); state.decodeVisitedNodes.clear(); }
+    }
+
+    function showToast(message) {
+      els.toast.textContent = message;
+      els.toast.classList.add('show');
+      setTimeout(() => els.toast.classList.remove('show'), 1800);
+    }
+
+    function escapeHtml(value) {
+      return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+    }
+
+    function formatNumber(value) {
+      if (Number.isInteger(value)) return String(value);
+      let text = Number(value).toFixed(2);
+      if (text.endsWith('.00')) text = text.slice(0, -3);
+      return text;
+    }
+
+    function formatPx(value) {
+      return formatNumber(value) + 'px';
+    }
+
+    els.buildBtn.addEventListener('click', buildFromInput);
+    els.prevBtn.addEventListener('click', prevStep);
+    els.nextBtn.addEventListener('click', nextStep);
+    els.resetBtn.addEventListener('click', resetStep);
+    els.playBtn.addEventListener('click', toggleAutoPlay);
+    els.timelineRange.addEventListener('input', () => { stopAutoPlay(); stopDecodeAnimation(); state.currentStep = Number(els.timelineRange.value); renderAll(); });
+    els.speedRange.addEventListener('input', () => { els.speedText.textContent = els.speedRange.value + 'ms / 步'; if (state.playingTimer) { stopAutoPlay(); toggleAutoPlay(); } });
+    els.sampleBtn.addEventListener('click', () => { els.freqInput.value = 'a:45 b:13 c:12 d:16 e:9 f:5'; buildFromInput(); });
+    els.textSampleBtn.addEventListener('click', () => {
+      const text = 'huffman tree demo'.split(' ').join('_');
+      const freq = new Map();
+      for (const ch of text) freq.set(ch, (freq.get(ch) || 0) + 1);
+      els.freqInput.value = [...freq.entries()].map(item => item[0] + ':' + item[1]).join(' ');
+      buildFromInput();
+    });
+    els.decodeBtn.addEventListener('click', startDecodeAnimation);
+    els.fillDecodeBtn.addEventListener('click', () => {
+      if (!ensureDone()) return;
+      const leaves = getLeafDataSorted();
+      const sampleChars = leaves.slice(0, Math.min(4, leaves.length)).map(n => n.label);
+      els.decodeInput.value = sampleChars.map(ch => state.codes[ch]).join('');
+      startDecodeAnimation();
+    });
+
+    renderPseudo([]);
+    updateButtons();
+  </script>
+</body>
+</html>
